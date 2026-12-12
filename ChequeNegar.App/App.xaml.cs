@@ -20,7 +20,7 @@ public partial class App : Application
             var window = new MainWindow(storage); MainWindow = window; window.Show();
             Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
             {
-                try { window.RunSmoke(output); File.WriteAllText(Path.Combine(output, "result.txt"), "PASS: Windows WPF startup, five screens, embedded Persian font, overflow/margin checks and print reference exclusion. No printer jobs submitted.\n"); Shutdown(0); }
+                try { window.RunSmoke(output); File.WriteAllText(Path.Combine(output, "result.txt"), "PASS: Windows WPF startup, embedded Persian font, overflow/margin checks, print reference exclusion, and isolated per-cheque layout editing and history. No printer jobs submitted.\n"); Shutdown(0); }
                 catch (Exception ex) { File.WriteAllText(Path.Combine(output, "result.txt"), ex.ToString()); Shutdown(1); }
             });
             return;

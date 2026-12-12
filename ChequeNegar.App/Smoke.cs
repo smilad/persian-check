@@ -30,6 +30,9 @@ public sealed partial class MainWindow
         var longData = Json.Clone(data); longData.Payee = string.Join(" ", Enumerable.Repeat("نام بسیار طولانی", 25));
         if (PrintRenderer.Check(PrintPlan.Build(template, longData, false), template, profile, imageable, media).Count == 0) throw new Exception("Text overflow was not rejected.");
         if (PrintRenderer.Check(runs, template, new() { OffsetX = -100 }, imageable, media).Count == 0) throw new Exception("Out-of-page print was not rejected.");
+        var rotatedOffCheque = new TextRun("یک", 0, 20, 8, 16, "Vazirmatn", 8, false, true, FieldAlign.Right, 90, "rotation-test");
+        if (!PrintRenderer.Check([rotatedOffCheque], template, new() { OffsetX = 20 }, imageable, media).Any(e => e.Contains("لبهٔ برگ چک")))
+            throw new Exception("A field that rotates outside the cheque can be printed on A4.");
         foreach (var angle in new[] { 0, 90, 180, 270 })
         {
             profile.Rotation = angle;
@@ -47,9 +50,44 @@ public sealed partial class MainWindow
         template.ReferencePath = null;
         var after = Raster(PrintRenderer.Page(template, PrintPlan.Build(template, data), profile, media, false));
         if (!before.SequenceEqual(after)) throw new Exception("Reference changed printed pixels.");
+        CheckChequeLayoutWorkflow(output);
         // A normal-sized window must not force horizontal scrolling to expose the form.
         Width = 1080; Height = 740; Navigate("entry"); UpdateLayout();
         Snapshot(this, Path.Combine(output, "entry-compact.png"));
+    }
+
+    private void CheckChequeLayoutWorkflow(string output)
+    {
+        void Click(string label)
+        {
+            UpdateLayout();
+            var button = Descendants(this).OfType<Button>().Single(b => Equals(b.Content, label));
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            UpdateLayout();
+        }
+        TextBox Position() => Descendants(this).OfType<TextBox>().Single(b => System.Windows.Automation.AutomationProperties.GetName(b) == "فاصله از چپ (X)");
+        var templateBefore = Json.Write(template);
+        var templateCount = store.Templates().Count;
+        Navigate("entry");
+        Click("تنظیم چاپ همین چک");
+        Position().Text = "۱۱۰٫۵";
+        var font = Descendants(this).OfType<ComboBox>().Single(c => System.Windows.Automation.AutomationProperties.GetName(c) == "قلم");
+        font.SelectedItem = "Tahoma";
+        Snapshot(this, Path.Combine(output, "cheque-layout.png"));
+        Click("اعمال برای این چک");
+        var effective = PrintPlan.Build(CurrentChequeLayout, data).First();
+        if (effective.X != 110.5 || effective.Font != "Tahoma" || Json.Write(template) != templateBefore)
+            throw new Exception("One-cheque changes must reach the print plan without changing the shared template.");
+        Click("تنظیم چاپ همین چک");
+        Position().Text = "111";
+        Click("انصراف");
+        if (PrintPlan.Build(CurrentChequeLayout, data).First().X != 110.5) throw new Exception("Cancel changed the active cheque layout.");
+        Click("ذخیرهٔ پیش‌نویس");
+        var saved = store.History("").First();
+        chequeLayout = null;
+        OpenHistory(saved);
+        if (PrintPlan.Build(CurrentChequeLayout, data).First() != effective || store.Templates().Count != templateCount || Json.Write(template) != templateBefore)
+            throw new Exception("History did not restore the private print layout without changing shared templates.");
     }
     private static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
     {

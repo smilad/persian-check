@@ -19,6 +19,8 @@ public sealed partial class MainWindow : Window
     private readonly Storage store;
     private ChequeData data = new();
     private ChequeTemplate template;
+    private ChequeTemplate? chequeLayout;
+    private ChequeTemplate CurrentChequeLayout => chequeLayout ?? template;
     private List<ChequeTemplate> templates;
     private readonly Grid content = new();
     private readonly TextBlock status = new() { Foreground = Brushes.DimGray, Margin = new(24, 8, 24, 12) };
@@ -84,13 +86,23 @@ public sealed partial class MainWindow : Window
     private ComboBox TemplatePicker()
     {
         var c = new ComboBox { ItemsSource = templates, SelectedItem = template, DisplayMemberPath = "Name" };
+        var restoringSelection = false;
         c.SelectionChanged += (_, _) => Guard(() =>
         {
-            if (c.SelectedItem is not ChequeTemplate t || t == template) return;
-            if (!KeepTemplate()) { c.SelectedItem = template; return; }
+            if (restoringSelection || c.SelectedItem is not ChequeTemplate t || t == template) return;
+            var resetChequeLayout = current == "entry" && chequeLayout is not null;
+            if ((resetChequeLayout && !ConfirmLayoutReset()) || !KeepTemplate())
+            {
+                restoringSelection = true;
+                try { c.SelectedItem = template; }
+                finally { restoringSelection = false; }
+                return;
+            }
+            if (resetChequeLayout) chequeLayout = null;
             template = templates.FirstOrDefault(x => x.Id == t.Id) ?? t; templateDirty = false; Navigate(current);
         }); return c;
     }
+    private bool ConfirmLayoutReset() => MessageBox.Show(this, "تنظیم اختصاصی این چک کنار گذاشته شود؟", "تنظیم چاپ این چک", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
     private bool KeepTemplate()
     {
         try { commitDesigner?.Invoke(); } catch (Exception ex) { MessageBox.Show(this, ex.Message, "مشخصات قالب را اصلاح کنید"); return false; }
@@ -117,12 +129,21 @@ public sealed partial class MainWindow : Window
         if (current == "designer") { try { commitDesigner?.Invoke(); } catch (Exception ex) { MessageBox.Show(this, ex.Message, "مشخصات قالب را اصلاح کنید"); return; } }
         commitDesigner = null;
         current = page;
-        foreach (var (id, button) in nav) button.Background = id == page ? new SolidColorBrush(Color.FromRgb(45, 79, 66)) : Brushes.Transparent;
-        switch (page) { case "designer": DesignerPage(); break; case "calibration": CalibrationPage(); break; case "history": HistoryPage(); break; case "help": HelpPage(); break; default: EntryPage(); break; }
+        foreach (var (id, button) in nav) button.Background = id == page || (page == "cheque-layout" && id == "entry") ? new SolidColorBrush(Color.FromRgb(45, 79, 66)) : Brushes.Transparent;
+        switch (page)
+        {
+            case "designer": DesignerPage(); break;
+            case "cheque-layout": DesignerPage(Json.Clone(CurrentChequeLayout)); break;
+            case "calibration": CalibrationPage(); break;
+            case "history": HistoryPage(); break;
+            case "help": HelpPage(); break;
+            default: EntryPage(); break;
+        }
     }
     private void EntryPage()
     {
         var p = BeginPage("صدور چک", "مبلغ را به ریال وارد کنید و پیش از چاپ، قالب و جای‌گذاری را بررسی کنید.");
+        p.Children.Add(Actions(Btn("چک جدید", NewCheque)));
         var row = new Grid(); row.ColumnDefinitions.Add(new() { Width = new(350) }); row.ColumnDefinitions.Add(new() { Width = new(20) }); row.ColumnDefinitions.Add(new());
         var form = new StackPanel(); Label(form, "قالب برگ چک", TemplatePicker());
         Input("در وجه", data.Payee, form, x => data.Payee = Persian.Normalize(x));
@@ -141,8 +162,19 @@ public sealed partial class MainWindow : Window
         var explanation = T("پیش‌نمایش قالب؛ اندازهٔ روی نمایشگر مبنای اندازه‌گیری نیست.", 11, Muted);
         right.Children.Add(Card(Stack(T("پیش‌نمایش زنده", 16, null, true), showImage, previewHost, explanation)));
         var warning = T("قالب نمونه مختصات تأییدشدهٔ هیچ بانکی نیست. ابتدا در طراح قالب تنظیم کنید و روی کاغذ سفید آزمایش بگیرید. تصویر مرجع فقط برای پیش‌نمایش است.", 12, Muted);
+        var layoutActions = Stack(Btn("تنظیم چاپ همین چک", () => Navigate("cheque-layout")));
+        if (chequeLayout is not null)
+        {
+            layoutActions.Children.Insert(0, T($"تنظیم اختصاصی فعال است: {chequeLayout.Name}", 12, Green, true));
+            layoutActions.Children.Add(Btn("بازگشت به قالب انتخاب‌شده", () =>
+            {
+                if (!ConfirmLayoutReset()) return;
+                chequeLayout = null;
+                Navigate("entry");
+            }));
+        }
         right.Children.Add(Card(Stack(T("پیش از چاپ", 15, null, true), warning,
-            Btn("تنظیم قالب", () => Navigate("designer")),
+            layoutActions,
             Btn("ذخیرهٔ پیش‌نویس", SaveDraft),
             Btn("چاپ آزمایشی روی کاغذ سفید", () => Print(false, true)),
             Btn("بررسی نهایی و چاپ", () => Print(false, false), true))));
@@ -151,31 +183,40 @@ public sealed partial class MainWindow : Window
         refreshPreview = () =>
         {
             words.Text = Persian.TryAmount(data.Amount, out var n) ? Persian.Words(n) + " ریال" : "مبلغ معتبر را وارد کنید.";
-            previewHost.Child = Preview(false, showImage.IsChecked == true, null);
+            previewHost.Child = Preview(CurrentChequeLayout, false, showImage.IsChecked == true, null);
         };
         showImage.Click += (_, _) => refreshPreview(); refreshPreview();
     }
-    private UIElement Preview(bool designer, bool showReference, Action<FieldSpec>? select, Action<FieldSpec>? dragged = null, string? selectedId = null, Action? beforeDrag = null)
+    private void NewCheque()
     {
-        var canvas = new Canvas { Width = template.Width * PrintRenderer.D, Height = template.Height * PrintRenderer.D, Background = Brushes.White, FlowDirection = FlowDirection.LeftToRight, ClipToBounds = true };
-        if (showReference && template.ReferencePath is not null && File.Exists(template.ReferencePath))
+        var hasDraft = chequeLayout is not null || !string.IsNullOrWhiteSpace(data.Payee + data.Amount + data.NationalId + data.Iban + data.Memo + data.Serial + data.Note) || Persian.Ascii(data.Date) != Persian.Today();
+        if (hasDraft && MessageBox.Show(this, "فرم پاک شود؟ سوابق و پیش‌نویس‌های ذخیره‌شده باقی می‌مانند.", "چک جدید", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        data = new ChequeData();
+        chequeLayout = null;
+        Navigate("entry");
+        SetStatus("فرم چک جدید آماده است.");
+    }
+    private UIElement Preview(ChequeTemplate layout, bool designer, bool showReference, Action<FieldSpec>? select, Action<FieldSpec>? dragged = null, string? selectedId = null, Action? beforeDrag = null)
+    {
+        var canvas = new Canvas { Width = layout.Width * PrintRenderer.D, Height = layout.Height * PrintRenderer.D, Background = Brushes.White, FlowDirection = FlowDirection.LeftToRight, ClipToBounds = true };
+        if (showReference && layout.ReferencePath is not null && File.Exists(layout.ReferencePath))
         {
             try
             {
-                var bitmap = new BitmapImage(); bitmap.BeginInit(); bitmap.CacheOption = BitmapCacheOption.OnLoad; bitmap.UriSource = new Uri(template.ReferencePath); bitmap.DecodePixelWidth = 2200; bitmap.EndInit(); bitmap.Freeze();
+                var bitmap = new BitmapImage(); bitmap.BeginInit(); bitmap.CacheOption = BitmapCacheOption.OnLoad; bitmap.UriSource = new Uri(layout.ReferencePath); bitmap.DecodePixelWidth = 2200; bitmap.EndInit(); bitmap.Freeze();
                 canvas.Children.Add(new Image { Source = bitmap, Width = canvas.Width, Height = canvas.Height, Stretch = Stretch.Fill, Opacity = .5, IsHitTestVisible = false });
             }
             catch { SetStatus("تصویر مرجع باز نشد؛ فایل دیگری انتخاب کنید."); }
         }
         if (designer)
         {
-            for (var x = 0; x <= template.Width; x += 10) canvas.Children.Add(new Line { X1 = x * PrintRenderer.D, X2 = x * PrintRenderer.D, Y1 = 0, Y2 = canvas.Height, Stroke = Brushes.LightGray, StrokeThickness = .4, IsHitTestVisible = false });
-            for (var y = 0; y <= template.Height; y += 10) canvas.Children.Add(new Line { X1 = 0, X2 = canvas.Width, Y1 = y * PrintRenderer.D, Y2 = y * PrintRenderer.D, Stroke = Brushes.LightGray, StrokeThickness = .4, IsHitTestVisible = false });
+            for (var x = 0; x <= layout.Width; x += 10) canvas.Children.Add(new Line { X1 = x * PrintRenderer.D, X2 = x * PrintRenderer.D, Y1 = 0, Y2 = canvas.Height, Stroke = Brushes.LightGray, StrokeThickness = .4, IsHitTestVisible = false });
+            for (var y = 0; y <= layout.Height; y += 10) canvas.Children.Add(new Line { X1 = 0, X2 = canvas.Width, Y1 = y * PrintRenderer.D, Y2 = y * PrintRenderer.D, Stroke = Brushes.LightGray, StrokeThickness = .4, IsHitTestVisible = false });
         }
-        var runs = PrintPlan.Build(template, data, false);
-        var ink = PrintRenderer.Ink(template, runs);
+        var runs = PrintPlan.Build(layout, data, false);
+        var ink = PrintRenderer.Ink(layout, runs);
         var inkIndex = canvas.Children.Add(ink);
-        if (designer) foreach (var f in template.Fields)
+        if (designer) foreach (var f in layout.Fields)
         {
             var overlay = new Border { Width = f.Width * PrintRenderer.D, Height = f.Height * PrintRenderer.D, BorderBrush = f.Id == selectedId ? Green : Brushes.SlateGray, BorderThickness = new(f.Id == selectedId ? 1.5 : .6), Background = new SolidColorBrush(Color.FromArgb(16, 25, 90, 65)), ToolTip = f.Label, Cursor = Cursors.SizeAll };
             if (!f.Visible) overlay.Opacity = .4;
@@ -196,21 +237,25 @@ public sealed partial class MainWindow : Window
             {
                 if (!moving || e.LeftButton != MouseButtonState.Pressed) return;
                 var pt = e.GetPosition(canvas);
-                f.X = Math.Round(Math.Clamp(ox + (pt.X - start.X) / PrintRenderer.D, 0, Math.Max(0, template.Width - f.Width)), 1);
-                f.Y = Math.Round(Math.Clamp(oy + (pt.Y - start.Y) / PrintRenderer.D, 0, Math.Max(0, template.Height - f.Height)), 1);
+                f.X = Math.Clamp(Math.Round(ox + (pt.X - start.X) / PrintRenderer.D, 1), 0, Math.Max(0, layout.Width - f.Width));
+                f.Y = Math.Clamp(Math.Round(oy + (pt.Y - start.Y) / PrintRenderer.D, 1), 0, Math.Max(0, layout.Height - f.Height));
+                if (ReferenceEquals(layout, template) && (f.X != ox || f.Y != oy)) templateDirty = true;
                 Canvas.SetLeft(overlay, f.X * PrintRenderer.D); Canvas.SetTop(overlay, f.Y * PrintRenderer.D);
-                canvas.Children.Remove(ink); ink = PrintRenderer.Ink(template, PrintPlan.Build(template, data, false)); canvas.Children.Insert(inkIndex, ink);
+                canvas.Children.Remove(ink); ink = PrintRenderer.Ink(layout, PrintPlan.Build(layout, data, false)); canvas.Children.Insert(inkIndex, ink);
                 if (canvas.Children.Count > 0) SetStatus($"{f.Label} • X: {f.X:0.0} / Y: {f.Y:0.0} میلی‌متر");
             };
-            overlay.MouseLeftButtonUp += (_, e) => { if (!moving) return; moving = false; overlay.ReleaseMouseCapture(); if (Math.Abs(f.X - ox) + Math.Abs(f.Y - oy) > .01) templateDirty = true; select?.Invoke(f); dragged?.Invoke(f); e.Handled = true; };
+            overlay.MouseLeftButtonUp += (_, e) => { if (!moving) return; moving = false; overlay.ReleaseMouseCapture(); select?.Invoke(f); if (Math.Abs(f.X - ox) + Math.Abs(f.Y - oy) > .0001) dragged?.Invoke(f); e.Handled = true; };
             canvas.Children.Add(overlay);
         }
         return new Viewbox { Child = canvas, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.Both, MaxHeight = designer ? 460 : 350 };
     }
     private void SaveDraft()
     {
-        var errors = data.Validate(); if (errors.Count > 0) throw new InvalidDataException(string.Join("\n", errors));
-        store.SaveHistory(data, template, new(), "پیش‌نویس"); SetStatus("پیش‌نویس در سوابق ذخیره شد.");
+        var layout = CurrentChequeLayout;
+        var errors = data.Validate().Concat(layout.Validate()).ToList();
+        if (errors.Count > 0) throw new InvalidDataException(string.Join("\n", errors));
+        store.SaveHistory(data, layout, new(), "پیش‌نویس");
+        SetStatus("پیش‌نویس و چیدمان چاپ در سوابق ذخیره شدند.");
     }
     private static double Number(TextBox box, double min, double max, string label)
     {

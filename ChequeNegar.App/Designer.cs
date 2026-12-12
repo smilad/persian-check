@@ -9,49 +9,69 @@ namespace ChequeNegar.App;
 
 public sealed partial class MainWindow
 {
-    private void DesignerPage()
+    private void DesignerPage(ChequeTemplate? chequeCopy = null)
     {
-        var p = BeginPage("طراح قالب", "مبدأ مختصات، گوشهٔ بالا و چپ برگ است. شبکهٔ راهنما هر ۱۰ میلی‌متر است.");
-        var templateControls = new StackPanel(); Label(templateControls, "قالب فعال", TemplatePicker());
+        var oneCheque = chequeCopy is not null;
+        var layout = chequeCopy ?? template;
+        var p = oneCheque
+            ? BeginPage("تنظیم چاپ همین چک", "چیدمان را برای چک فعلی تنظیم کنید. مبدأ مختصات، گوشهٔ بالا و چپ برگ است.")
+            : BeginPage("طراح قالب", "مبدأ مختصات، گوشهٔ بالا و چپ برگ است. شبکهٔ راهنما هر ۱۰ میلی‌متر است.");
+        var templateControls = new StackPanel();
+        if (!oneCheque) Label(templateControls, "قالب فعال", TemplatePicker());
         var top = new WrapPanel();
         var namePanel = new StackPanel { Width = 300, Margin = new(0, 0, 0, 8) };
-        var name = new TextBox { Text = template.Name }; Label(namePanel, "نام قالب", name); top.Children.Add(namePanel);
-        var wPanel = new StackPanel { Width = 140 }; var w = new TextBox { Text = template.Width.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture), FlowDirection = FlowDirection.LeftToRight }; Label(wPanel, "عرض برگ (میلی‌متر)", w); top.Children.Add(wPanel);
-        var hPanel = new StackPanel { Width = 140 }; var h = new TextBox { Text = template.Height.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture), FlowDirection = FlowDirection.LeftToRight }; Label(hPanel, "ارتفاع برگ (میلی‌متر)", h); top.Children.Add(hPanel);
+        var name = new TextBox { Text = layout.Name }; Label(namePanel, "نام قالب", name);
+        if (!oneCheque) top.Children.Add(namePanel);
+        var wPanel = new StackPanel { Width = 140 }; var w = new TextBox { Text = LayoutNumber(layout.Width), FlowDirection = FlowDirection.LeftToRight }; Label(wPanel, "عرض برگ (میلی‌متر)", w); top.Children.Add(wPanel);
+        var hPanel = new StackPanel { Width = 140 }; var h = new TextBox { Text = LayoutNumber(layout.Height), FlowDirection = FlowDirection.LeftToRight }; Label(hPanel, "ارتفاع برگ (میلی‌متر)", h); top.Children.Add(hPanel);
         templateControls.Children.Add(top);
         Action? commitField = null;
-        commitDesigner = () =>
+        void ApplyEdits()
         {
-            commitField?.Invoke();
             var newW = Number(w, 30, 420, "عرض برگ"); var newH = Number(h, 20, 297, "ارتفاع برگ");
             if (string.IsNullOrWhiteSpace(name.Text)) throw new InvalidDataException("نام قالب را وارد کنید.");
-            if (template.Width != newW || template.Height != newH || template.Name != name.Text.Trim()) templateDirty = true;
-            template.Width = newW; template.Height = newH; template.Name = name.Text.Trim();
-        };
-        templateControls.Children.Add(Actions(
-            Btn("ذخیرهٔ قالب", () => { commitDesigner(); store.SaveTemplate(template); templateDirty = false; SetStatus("قالب ذخیره شد."); DesignerPage(); }, true),
-            Btn("قالب تازه", () => { if (!KeepTemplate()) return; template = ChequeTemplate.Default(); template.Id = Guid.NewGuid().ToString("N"); template.Name = "قالب شخصی جدید"; templates.Add(template); store.SaveTemplate(template); DesignerPage(); }),
-            Btn("ساخت کپی", () => { if (!KeepTemplate()) return; template = Json.Clone(template); template.Id = Guid.NewGuid().ToString("N"); template.Name += " • کپی"; templates.Add(template); store.SaveTemplate(template); DesignerPage(); }),
-            Btn("ورود قالب", ImportTemplate), Btn("خروجی قالب", ExportTemplate)));
+            commitField?.Invoke();
+            if (!oneCheque && (layout.Width != newW || layout.Height != newH || layout.Name != name.Text.Trim())) templateDirty = true;
+            layout.Width = newW; layout.Height = newH; layout.Name = name.Text.Trim();
+        }
+        if (oneCheque)
+        {
+            templateControls.Children.Add(Actions(Btn("اعمال برای این چک", () =>
+            {
+                ApplyEdits();
+                ApplyChequeLayout(layout);
+                Navigate("entry");
+                SetStatus("تنظیم اختصاصی این چک اعمال شد.");
+            }, true), Btn("انصراف", () => Navigate("entry"))));
+        }
+        else
+        {
+            commitDesigner = ApplyEdits;
+            templateControls.Children.Add(Actions(
+                Btn("ذخیرهٔ قالب", () => { ApplyEdits(); store.SaveTemplate(layout); templateDirty = false; SetStatus("قالب ذخیره شد."); DesignerPage(); }, true),
+                Btn("قالب تازه", () => { if (!KeepTemplate()) return; template = ChequeTemplate.Default(); template.Id = Guid.NewGuid().ToString("N"); template.Name = "قالب شخصی جدید"; templates.Add(template); store.SaveTemplate(template); DesignerPage(); }),
+                Btn("ساخت کپی", () => { if (!KeepTemplate()) return; template = Json.Clone(template); template.Id = Guid.NewGuid().ToString("N"); template.Name += " • کپی"; templates.Add(template); store.SaveTemplate(template); DesignerPage(); }),
+                Btn("ورود قالب", ImportTemplate), Btn("خروجی قالب", ExportTemplate)));
+        }
         p.Children.Add(Card(templateControls));
         var split = new Grid(); split.ColumnDefinitions.Add(new() { Width = new(290) }); split.ColumnDefinitions.Add(new() { Width = new(16) }); split.ColumnDefinitions.Add(new());
         var properties = new StackPanel(); split.Children.Add(Card(properties));
-        var list = new ListBox { ItemsSource = template.Fields, DisplayMemberPath = "Label", Height = 190 };
+        var list = new ListBox { ItemsSource = layout.Fields, DisplayMemberPath = "Label", Height = 190 };
         properties.Children.Add(T("فیلدهای قالب", 15, null, true)); properties.Children.Add(list);
         var kinds = new ComboBox { ItemsSource = Enum.GetValues<FieldKind>().Select(k => new KindOption(k)).ToList(), SelectedIndex = 0, DisplayMemberPath = "Label" }; properties.Children.Add(kinds);
         properties.Children.Add(Btn("افزودن فیلد", () =>
         {
-            commitDesigner();
-            if (template.Fields.Count >= 32) throw new InvalidDataException("حداکثر ۳۲ فیلد مجاز است.");
+            ApplyEdits();
+            if (layout.Fields.Count >= 32) throw new InvalidDataException("حداکثر ۳۲ فیلد مجاز است.");
             var kind = ((KindOption)kinds.SelectedItem).Kind;
-            var f = new FieldSpec { Kind = kind, X = 5, Y = 5, Width = Math.Min(60, template.Width - 10), Height = 10, Rtl = kind is not (FieldKind.AmountDigits or FieldKind.DateDigits or FieldKind.NationalId or FieldKind.Iban) };
-            template.Fields.Add(f); templateDirty = true; list.Items.Refresh(); list.SelectedItem = f;
+            var f = new FieldSpec { Kind = kind, X = 5, Y = 5, Width = Math.Min(60, layout.Width - 10), Height = 10, Rtl = kind is not (FieldKind.AmountDigits or FieldKind.DateDigits or FieldKind.NationalId or FieldKind.Iban) };
+            layout.Fields.Add(f); if (!oneCheque) templateDirty = true; list.Items.Refresh(); list.SelectedItem = f;
         }));
         properties.Children.Add(Btn("حذف فیلد انتخاب‌شده", () =>
         {
             if (list.SelectedItem is not FieldSpec f) return;
-            if (template.Fields.Count <= 1) throw new InvalidDataException("قالب باید حداقل یک فیلد داشته باشد.");
-            commitField = null; template.Fields.Remove(f); templateDirty = true; list.Items.Refresh(); list.SelectedIndex = 0;
+            if (layout.Fields.Count <= 1) throw new InvalidDataException("قالب باید حداقل یک فیلد داشته باشد.");
+            commitField = null; layout.Fields.Remove(f); if (!oneCheque) templateDirty = true; list.Items.Refresh(); list.SelectedIndex = 0;
         }));
         var editor = new StackPanel { Margin = new(0, 12, 0, 0) }; properties.Children.Add(editor);
         var view = new StackPanel(); Grid.SetColumn(view, 2); split.Children.Add(view);
@@ -59,32 +79,35 @@ public sealed partial class MainWindow
         var imageToggle = new CheckBox { Content = "تصویر مرجع؛ فقط در پیش‌نمایش", IsChecked = true };
         FieldSpec? selected = null;
         var validation = T("", 12, Muted);
-        view.Children.Add(Card(Stack(T("جای‌گذاری فیلدها", 16, null, true), T("کادر فیلد را بکشید؛ مشخصات دقیق را در کنار آن تنظیم کنید.", 11, Muted), imageToggle, preview,
-            Actions(Btn("انتخاب تصویر مرجع", () => { commitDesigner(); ImportReference(); Refresh(); }), Btn("حذف تصویر مرجع", () => { template.ReferencePath = null; templateDirty = true; Refresh(); })))));
+        var previewPanel = Stack(T("جای‌گذاری فیلدها", 16, null, true), T("کادر فیلد را بکشید و مشخصات دقیق را در کنار آن تنظیم کنید.", 11, Muted), imageToggle, preview);
+        if (!oneCheque) previewPanel.Children.Add(Actions(Btn("انتخاب تصویر مرجع", () => { ApplyEdits(); ImportReference(); Refresh(); }), Btn("حذف تصویر مرجع", () => { layout.ReferencePath = null; templateDirty = true; Refresh(); })));
+        view.Children.Add(Card(previewPanel));
         view.Children.Add(Card(Stack(T("کنترل قالب", 15, null, true), validation,
             T("فاصلهٔ خانه، فاصلهٔ شروع هر رقم تا رقم بعدی است. عرض فیلد باید دست‌کم حاصل‌ضرب تعداد خانه‌ها در فاصلهٔ خانه باشد. ترتیب ارقام تاریخ از چپ: سال، ماه، روز.", 12, Muted),
-            Btn("اعمال و بررسی مشخصات", () => { commitDesigner(); Refresh(); SetStatus("مشخصات اعمال شد؛ برای نگهداری دائمی، قالب را ذخیره کنید."); }))));
+            Btn("به‌روزرسانی پیش‌نمایش", () => { ApplyEdits(); Refresh(); }))));
         p.Children.Add(split);
         bool changing = false;
         void Refresh()
         {
-            preview.Child = Preview(true, imageToggle.IsChecked == true, f => { commitField = null; if (list.SelectedItem != f) list.SelectedItem = f; else Show(f); }, _ => Refresh(), selected?.Id, () => commitDesigner?.Invoke());
-            var e = template.Validate(); validation.Text = e.Count == 0 ? "ابعاد و مشخصات قالب معتبرند. چاپ نهایی، جا شدن متن و حاشیهٔ چاپگر را نیز بررسی می‌کند." : string.Join("\n", e);
+            preview.Child = Preview(layout, true, imageToggle.IsChecked == true, f => { commitField = null; if (list.SelectedItem != f) list.SelectedItem = f; else Show(f); }, _ => Refresh(), selected?.Id, ApplyEdits);
+            var e = layout.Validate(); validation.Text = e.Count == 0 ? "ابعاد و مشخصات قالب معتبرند. چاپ نهایی، جا شدن متن و حاشیهٔ چاپگر را نیز بررسی می‌کند." : string.Join("\n", e);
         }
         void Show(FieldSpec f)
         {
             editor.Children.Clear(); selected = f;
-            var boxes = new Dictionary<string, TextBox>();
             TextBox Num(string label, double value)
             {
-                var b = new TextBox { Text = value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture), FlowDirection = FlowDirection.LeftToRight };
-                Label(editor, label, b); boxes[label] = b; return b;
+                var b = new TextBox { Text = LayoutNumber(value), FlowDirection = FlowDirection.LeftToRight };
+                System.Windows.Automation.AutomationProperties.SetName(b, label);
+                Label(editor, label, b); return b;
             }
             editor.Children.Add(T(f.Label, 15, null, true));
             var x = Num("فاصله از چپ (X)", f.X); var y = Num("فاصله از بالا (Y)", f.Y);
             var fw = Num("عرض فیلد", f.Width); var fh = Num("ارتفاع فیلد", f.Height);
             var size = Num("اندازهٔ قلم (پوینت)", f.FontSize); var rotation = Num("چرخش (درجه)", f.Rotation);
-            var font = new ComboBox { ItemsSource = new[] { "Vazirmatn", "Tahoma", "Arial", "Segoe UI" }, SelectedItem = f.Font }; Label(editor, "قلم", font);
+            var font = new ComboBox { ItemsSource = new[] { "Vazirmatn", "Tahoma", "Arial", "Segoe UI" }, SelectedItem = f.Font };
+            System.Windows.Automation.AutomationProperties.SetName(font, "قلم");
+            Label(editor, "قلم", font);
             var align = new ComboBox { ItemsSource = new[] { "چپ", "وسط", "راست" }, SelectedIndex = (int)f.Align }; Label(editor, "تراز", align);
             CheckBox Check(string title, bool value) { var c = new CheckBox { Content = title, IsChecked = value }; editor.Children.Add(c); return c; }
             var visible = Check("چاپ این فیلد", f.Visible); var bold = Check("قلم ضخیم", f.Bold); var rtl = Check("جهت متن راست‌به‌چپ", f.Rtl); var digits = Check("ارقام فارسی", f.PersianDigits);
@@ -108,7 +131,8 @@ public sealed partial class MainWindow
                 if (Json.Write(copy) == Json.Write(f)) return;
                 f.X = copy.X; f.Y = copy.Y; f.Width = copy.Width; f.Height = copy.Height; f.FontSize = copy.FontSize; f.Rotation = copy.Rotation;
                 f.CellCount = copy.CellCount; f.CellPitch = copy.CellPitch; f.Font = copy.Font; f.Align = copy.Align; f.Visible = copy.Visible; f.Bold = copy.Bold;
-                f.Rtl = copy.Rtl; f.PersianDigits = copy.PersianDigits; f.Cells = copy.Cells; f.PadLeft = copy.PadLeft; f.Fill = copy.Fill; templateDirty = true;
+                f.Rtl = copy.Rtl; f.PersianDigits = copy.PersianDigits; f.Cells = copy.Cells; f.PadLeft = copy.PadLeft; f.Fill = copy.Fill;
+                if (!oneCheque) templateDirty = true;
             };
         }
         list.SelectionChanged += (_, _) =>
@@ -119,6 +143,14 @@ public sealed partial class MainWindow
             Show(f); Refresh();
         };
         imageToggle.Click += (_, _) => Refresh(); list.SelectedIndex = 0; Refresh();
+    }
+    private static string LayoutNumber(double value) => value.ToString("0.###############", System.Globalization.CultureInfo.InvariantCulture);
+
+    private void ApplyChequeLayout(ChequeTemplate layout)
+    {
+        var errors = layout.Validate();
+        if (errors.Count > 0) throw new InvalidDataException(string.Join("\n", errors));
+        chequeLayout = Json.Clone(layout);
     }
     private sealed record KindOption(FieldKind Kind) { public string Label => Labels.Field(Kind); }
     private void ImportReference()

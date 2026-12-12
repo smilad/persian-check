@@ -65,7 +65,7 @@ public sealed partial class MainWindow
     private void Print(bool calibration, bool test, string? preferredPrinter = null)
     {
         commitDesigner?.Invoke();
-        var t = calibration ? PrintRenderer.CalibrationTemplate() : Json.Clone(template);
+        var t = calibration ? PrintRenderer.CalibrationTemplate() : Json.Clone(CurrentChequeLayout);
         var d = calibration ? new ChequeData { Memo = "آزمایش کالیبراسیون؛ طول افقی ۱۰۰ و طول عمودی ۵۰ میلی‌متر" } : Json.Clone(data);
         var runs = PrintPlan.Build(t, d, !calibration);
         var dialog = new PrintDialog { PageRangeSelection = PageRangeSelection.AllPages, UserPageRangeEnabled = false, SelectedPagesEnabled = false, CurrentPageEnabled = false };
@@ -97,13 +97,25 @@ public sealed partial class MainWindow
         if (errors.Count > 0) throw new InvalidDataException(string.Join("\n", errors));
         var page = calibration ? PrintRenderer.CalibrationPage(profile, size) : PrintRenderer.Page(t, runs, profile, size, test);
         var title = calibration ? "آزمایش کالیبراسیون" : test ? "چاپ آزمایشی" : "بررسی نهایی چاپ چک";
-        var duplicate = !calibration && store.History("").Any(h => h.State == "ارسال‌شده به چاپگر" && h.Payee == d.Payee && Persian.Ascii(h.Date) == Persian.Ascii(d.Date) && Persian.TryAmount(h.Amount, out var a) && Persian.TryAmount(d.Amount, out var b) && a == b && h.Serial == d.Serial);
-        var window = new Window { Owner = this, Title = title, Width = 780, Height = 850, MinWidth = 620, MinHeight = 650, WindowStartupLocation = WindowStartupLocation.CenterOwner, FlowDirection = FlowDirection.RightToLeft, FontFamily = PrintRenderer.PersianFont };
+        var duplicate = !calibration && !test && store.History("").Any(h =>
+            (h.State is "ارسال‌شده به چاپگر" or "در حال ارسال؛ نتیجه نامشخص" or "خطا هنگام ارسال؛ خروجی را بررسی کنید") &&
+            h.Payee == d.Payee && Persian.DateDigits(h.Date) == Persian.DateDigits(d.Date) &&
+            Persian.TryAmount(h.Amount, out var previousAmount) && Persian.TryAmount(d.Amount, out var amount) && previousAmount == amount &&
+            Persian.Ascii(h.Serial).Trim() == Persian.Ascii(d.Serial).Trim());
+        var window = new Window { Owner = this, Title = title, Width = 780, Height = Math.Min(850, SystemParameters.WorkArea.Height - 24), MinWidth = 620, MinHeight = 540, WindowStartupLocation = WindowStartupLocation.CenterOwner, FlowDirection = FlowDirection.RightToLeft, FontFamily = PrintRenderer.PersianFont };
         var panel = new DockPanel { Margin = new(22) }; window.Content = panel;
         var details = Stack(T(title, 22, null, true), T($"چاپگر: {queue.FullName}\nکاغذ: {size.Width / PrintRenderer.D:0.#} × {size.Height / PrintRenderer.D:0.#} میلی‌متر  •  یک نسخه\nفاصله از چپ: {profile.OffsetX:0.##}، بالا: {profile.OffsetY:0.##} میلی‌متر  •  چرخش: {profile.Rotation} درجه", 12, Muted));
-        if (!calibration) details.Children.Add(T($"در وجه: {d.Payee}\nمبلغ: {Persian.Digits(d.Amount)} ریال\n{Persian.Words(Persian.TryAmount(d.Amount, out var n) ? n : 0)} ریال\nتاریخ: {Persian.Digits(d.Date)}", 13));
-        if (duplicate) details.Children.Add(T("این اطلاعات قبلاً برای چاپ ارسال شده است؛ احتمال چاپ تکراری را بررسی کنید.", 12, Brushes.DarkRed, true));
-        DockPanel.SetDock(details, Dock.Top); panel.Children.Add(details);
+        if (!calibration)
+        {
+            details.Children.Add(T($"چیدمان: {t.Name}\nدر وجه: {d.Payee}\nمبلغ: {Persian.Digits(d.Amount)} ریال\n{Persian.Words(Persian.TryAmount(d.Amount, out var n) ? n : 0)} ریال\nتاریخ: {Persian.Digits(d.Date)}", 13));
+            var omitted = new[] { (FieldKind.NationalId, d.NationalId), (FieldKind.Iban, d.Iban), (FieldKind.Memo, d.Memo) }
+                .Where(x => !string.IsNullOrWhiteSpace(x.Item2) && !t.Fields.Any(f => f.Visible && f.Kind == x.Item1))
+                .Select(x => Labels.Field(x.Item1)).ToArray();
+            if (omitted.Length > 0) details.Children.Add(T("این فیلدهای واردشده در چیدمان فعال چاپ نمی‌شوند: " + string.Join("، ", omitted), 12, Brushes.DarkRed));
+        }
+        if (duplicate) details.Children.Add(T("برای این اطلاعات یک تلاش چاپ ثبت شده است. پیش از ارسال، خروجی قبلی را بررسی کنید.", 12, Brushes.DarkRed, true));
+        var detailScroll = new ScrollViewer { Content = details, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 275 };
+        DockPanel.SetDock(detailScroll, Dock.Top); panel.Children.Add(detailScroll);
         var confirm = new CheckBox { Content = calibration || test ? "کاغذ سفید قرار داده‌ام و جای‌گذاری را بررسی کردم." : "مبلغ، تاریخ، دریافت‌کننده و قرارگیری برگ اصلی را بررسی کردم.", Margin = new(0, 12, 0, 10) };
         var send = Btn("ارسال به چاپگر", () => window.DialogResult = true, true); send.IsEnabled = false; confirm.Checked += (_, _) => send.IsEnabled = true; confirm.Unchecked += (_, _) => send.IsEnabled = false;
         var bottom = Stack(T("این تصویر، خروجی چاپ روی تمام کاغذ است. تصویر مرجع در خروجی وجود ندارد.", 11, Muted), confirm, Actions(send, Btn("بازگشت", () => window.DialogResult = false)));
@@ -117,13 +129,21 @@ public sealed partial class MainWindow
         try
         {
             dialog.PrintDocument(new OnePagePaginator(page, size, imageable), "ChequeNegar • " + title);
-            store.UpdateState(historyId, calibration ? "خط‌کش ارسال شد" : test ? "آزمایشی ارسال شد" : "ارسال‌شده به چاپگر");
-            SetStatus("کار به صف چاپ ارسال شد؛ خروجی فیزیکی را بررسی کنید. ارسال به صف به معنی تأیید چاپ روی کاغذ نیست.");
         }
         catch
         {
             store.UpdateState(historyId, "خطا هنگام ارسال؛ خروجی را بررسی کنید");
             throw;
+        }
+        try
+        {
+            store.UpdateState(historyId, calibration ? "خط‌کش ارسال شد" : test ? "آزمایشی ارسال شد" : "ارسال‌شده به چاپگر");
+            SetStatus("کار به صف چاپ ارسال شد. خروجی روی کاغذ را بررسی کنید.");
+        }
+        catch (Exception ex)
+        {
+            SetStatus("کار به صف چاپ ارسال شد، اما ثبت وضعیت نهایی انجام نشد.");
+            MessageBox.Show(this, "کار به صف چاپ ارسال شد، اما ثبت وضعیت نهایی انجام نشد. قبل از چاپ دوباره، صف و خروجی چاپگر را بررسی کنید.\n\n" + ex.Message, "وضعیت چاپ", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 }

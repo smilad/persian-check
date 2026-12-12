@@ -24,12 +24,7 @@ public sealed partial class MainWindow
             Btn("بازکردن اطلاعات انتخاب‌شده", () =>
             {
                 if (grid.SelectedItem is not HistoryItem h) throw new InvalidOperationException("یک ردیف انتخاب کنید.");
-                if (!KeepTemplate()) return;
-                var snapshot = Json.Read<ChequeTemplate>(h.TemplateJson); var errors = snapshot.Validate(); if (errors.Count > 0) throw new InvalidDataException(string.Join("\n", errors));
-                data = Json.Read<ChequeData>(h.DataJson);
-                // Open a copy so historical templates never overwrite the current bank template.
-                snapshot.Id = Guid.NewGuid().ToString("N"); snapshot.Name += " • از سابقه"; template = snapshot; templates.Add(snapshot); templateDirty = true;
-                Navigate("entry"); SetStatus("اطلاعات و قالب زمان ذخیره باز شد؛ چاپ مجدد نیازمند بررسی و تأیید است.");
+                OpenHistory(h);
             }, true),
             Btn("خروجی جدول", () =>
             {
@@ -41,13 +36,26 @@ public sealed partial class MainWindow
             }), Btn("تازه‌سازی", Reload));
         p.Children.Add(Card(Stack(T("جست‌وجو در نام، مبلغ، تاریخ یا شماره چک", 12, Muted), search, tools, grid, hint))); Reload();
     }
+
+    private void OpenHistory(HistoryItem item)
+    {
+        var savedData = Json.Read<ChequeData>(item.DataJson);
+        if (string.IsNullOrWhiteSpace(savedData.Payee)) throw new InvalidOperationException("این ردیف یک آزمون کالیبراسیون است و اطلاعات چک ندارد.");
+        if (!KeepTemplate()) return;
+        var layout = Json.Read<ChequeTemplate>(item.TemplateJson);
+        ApplyChequeLayout(layout);
+        template = templates.FirstOrDefault(t => t.Id == layout.Id) ?? template;
+        data = savedData;
+        Navigate("entry");
+        SetStatus("اطلاعات چک و چیدمان ذخیره‌شدهٔ آن باز شدند.");
+    }
     private void HelpPage()
     {
         var p = BeginPage("راهنما و پشتیبان", "چک‌نگار به اینترنت یا حساب کاربری نیاز ندارد.");
         p.Children.Add(Card(Stack(T("شروع کار", 17, null, true), T(
             "۱. در طراح قالب، عرض و ارتفاع برگ واقعی را اندازه بگیرید و وارد کنید. قالب نمونه صرفاً برای شروع طراحی است.\n" +
             "۲. تصویر مرجع خودتان را، بدون حاشیهٔ اضافه و با اسکن صاف وارد کنید. تصویر برای پوشاندن تمام ابعاد قالب کشیده می‌شود.\n" +
-            "۳. فیلدها را جابه‌جا کنید، مشخصات را اعمال کنید و قالب را ذخیره کنید. مختصات از بالا و چپ، برحسب میلی‌متر است.\n" +
+            "۳. فیلدها را جابه‌جا کنید و قالب را ذخیره کنید. برای تغییر چیدمان یک برگ، در فرم صدور «تنظیم چاپ همین چک» را بزنید. مختصات از بالا و چپ، برحسب میلی‌متر است.\n" +
             "۴. در تنظیم چاپگر، فاصلهٔ چک از لبهٔ کاغذ یا سینی را تنظیم کنید. برای چکی که مستقیم وارد سینی می‌شود، اندازهٔ کاغذ در درایور باید ابعاد همان برگ باشد.\n" +
             "۵. خط‌کش کالیبراسیون و سپس چاپ آزمایشی را روی کاغذ سفید بگیرید. تنظیم‌های Fit، Shrink و چند صفحه در یک برگ را در درایور خاموش کنید.\n" +
             "۶. مبلغ‌ها به ریال هستند. تاریخ ورودی شمسی است. در چاپ خانه‌به‌خانه، تاریخ به ترتیب YYYYMMDD از چپ چاپ می‌شود. واحد ریال فقط کنار مبلغ حروفی افزوده می‌شود.\n" +

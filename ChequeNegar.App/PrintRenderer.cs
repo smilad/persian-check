@@ -49,14 +49,17 @@ public static class PrintRenderer
         if (!p.IsValid) { errors.Add("تنظیم کالیبراسیون معتبر نیست."); return errors; }
         var matrix = Calibration(t, p);
         var page = new Rect(media);
-        var sheetBounds = new MatrixTransform(matrix).TransformBounds(new Rect(0, 0, t.Width * D, t.Height * D));
+        var sheet = new Rect(0, 0, t.Width * D, t.Height * D);
+        var sheetBounds = new MatrixTransform(matrix).TransformBounds(sheet);
         if (!page.Contains(sheetBounds)) errors.Add("برگ چک با این جابه‌جایی یا چرخش در کاغذ انتخاب‌شده جا نمی‌شود.");
+        sheet.Inflate(.001, .001); // Ignore floating-point rounding at an exact edge.
         foreach (var r in runs.Where(r => !string.IsNullOrWhiteSpace(r.Text)))
         {
             var ft = Format(r);
             if (ft.Height > r.Height * D + .1 || ft.MinWidth > r.Width * D + .1) errors.Add($"متن «{r.Text[..Math.Min(r.Text.Length, 24)]}» در کادر جا نمی‌شود؛ عرض، ارتفاع یا اندازهٔ قلم را تنظیم کنید.");
             var bounds = new Rect(r.X * D, r.Y * D, r.Width * D, r.Height * D);
             bounds = new RotateTransform(r.Rotation, bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2).TransformBounds(bounds);
+            if (!sheet.Contains(bounds)) errors.Add("یک یا چند فیلد از لبهٔ برگ چک بیرون است. مختصات، ابعاد یا چرخش فیلد را اصلاح کنید.");
             bounds = new MatrixTransform(matrix).TransformBounds(bounds);
             if (!imageable.Contains(bounds)) errors.Add("یک یا چند فیلد از محدودهٔ قابل چاپ چاپگر بیرون است؛ جابه‌جایی و حاشیه‌ها را اصلاح کنید.");
         }
