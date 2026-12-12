@@ -5,7 +5,7 @@
     <AssemblyName>ChequeNegar</AssemblyName><Version>1.0.0</Version><ApplicationManifest>app.manifest</ApplicationManifest>
     <PublishSingleFile>true</PublishSingleFile><SelfContained>true</SelfContained><RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract><EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
-    <PublishTrimmed>false</PublishTrimmed><DebugType>none</DebugType><TargetLatestRuntimePatch>true</TargetLatestRuntimePatch>
+    <PublishTrimmed>false</PublishTrimmed><DebugType>none</DebugType><TargetLatestRuntimePatch>true</TargetLatestRuntimePatch><RuntimeFrameworkVersion>10.0.12</RuntimeFrameworkVersion>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../ChequeNegar.Core/ChequeNegar.Core.csproj"/><PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12"/></ItemGroup>
   <ItemGroup><Resource Include="Assets/*.ttf"/></ItemGroup>

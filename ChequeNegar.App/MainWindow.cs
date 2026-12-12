@@ -88,7 +88,7 @@ public sealed partial class MainWindow : Window
         {
             if (c.SelectedItem is not ChequeTemplate t || t == template) return;
             if (!KeepTemplate()) { c.SelectedItem = template; return; }
-            template = t; templateDirty = false; Navigate(current);
+            template = templates.FirstOrDefault(x => x.Id == t.Id) ?? t; templateDirty = false; Navigate(current);
         }); return c;
     }
     private bool KeepTemplate()
@@ -173,11 +173,18 @@ public sealed partial class MainWindow : Window
             for (var y = 0; y <= template.Height; y += 10) canvas.Children.Add(new Line { X1 = 0, X2 = canvas.Width, Y1 = y * PrintRenderer.D, Y2 = y * PrintRenderer.D, Stroke = Brushes.LightGray, StrokeThickness = .4, IsHitTestVisible = false });
         }
         var runs = PrintPlan.Build(template, data, false);
-        canvas.Children.Add(PrintRenderer.Ink(template, runs));
+        var ink = PrintRenderer.Ink(template, runs);
+        var inkIndex = canvas.Children.Add(ink);
         if (designer) foreach (var f in template.Fields)
         {
             var overlay = new Border { Width = f.Width * PrintRenderer.D, Height = f.Height * PrintRenderer.D, BorderBrush = f.Id == selectedId ? Green : Brushes.SlateGray, BorderThickness = new(f.Id == selectedId ? 1.5 : .6), Background = new SolidColorBrush(Color.FromArgb(16, 25, 90, 65)), ToolTip = f.Label, Cursor = Cursors.SizeAll };
             if (!f.Visible) overlay.Opacity = .4;
+            if (f.Cells)
+            {
+                var guides = new Canvas { IsHitTestVisible = false };
+                for (var i = 1; i < f.CellCount; i++) guides.Children.Add(new Line { X1 = i * f.CellPitch * PrintRenderer.D, X2 = i * f.CellPitch * PrintRenderer.D, Y1 = 0, Y2 = f.Height * PrintRenderer.D, Stroke = Brushes.SlateGray, StrokeThickness = .4 });
+                overlay.Child = guides;
+            }
             Canvas.SetLeft(overlay, f.X * PrintRenderer.D); Canvas.SetTop(overlay, f.Y * PrintRenderer.D);
             Point start = default; double ox = 0, oy = 0; bool moving = false;
             overlay.MouseLeftButtonDown += (_, e) =>
@@ -192,6 +199,7 @@ public sealed partial class MainWindow : Window
                 f.X = Math.Round(Math.Clamp(ox + (pt.X - start.X) / PrintRenderer.D, 0, Math.Max(0, template.Width - f.Width)), 1);
                 f.Y = Math.Round(Math.Clamp(oy + (pt.Y - start.Y) / PrintRenderer.D, 0, Math.Max(0, template.Height - f.Height)), 1);
                 Canvas.SetLeft(overlay, f.X * PrintRenderer.D); Canvas.SetTop(overlay, f.Y * PrintRenderer.D);
+                canvas.Children.Remove(ink); ink = PrintRenderer.Ink(template, PrintPlan.Build(template, data, false)); canvas.Children.Insert(inkIndex, ink);
                 if (canvas.Children.Count > 0) SetStatus($"{f.Label} • X: {f.X:0.0} / Y: {f.Y:0.0} میلی‌متر");
             };
             overlay.MouseLeftButtonUp += (_, e) => { if (!moving) return; moving = false; overlay.ReleaseMouseCapture(); if (Math.Abs(f.X - ox) + Math.Abs(f.Y - oy) > .01) templateDirty = true; select?.Invoke(f); dragged?.Invoke(f); e.Handled = true; };
