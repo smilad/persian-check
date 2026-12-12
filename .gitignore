@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+**/.vs/
+.DS_Store
+artifacts/
+smoke-output/
+.codebase-memory/
+*.db
+*.db-shm
+*.db-wal
