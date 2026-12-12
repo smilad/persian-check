@@ -32,7 +32,7 @@ public sealed partial class MainWindow : Window
     public MainWindow(Storage storage)
     {
         store = storage; templates = store.Templates(); template = templates[0];
-        Title = "چک‌نگار | چاپ اطلاعات چک"; Width = 1320; Height = 890; MinWidth = 1050; MinHeight = 700; WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Title = "چک‌نگار | چاپ اطلاعات چک"; Width = Math.Min(1320, SystemParameters.WorkArea.Width - 32); Height = Math.Min(890, SystemParameters.WorkArea.Height - 32); MinWidth = 960; MinHeight = 680; WindowStartupLocation = WindowStartupLocation.CenterScreen;
         FontFamily = PrintRenderer.PersianFont;
         var shell = new Grid { FlowDirection = FlowDirection.LeftToRight };
         shell.ColumnDefinitions.Add(new()); shell.ColumnDefinitions.Add(new() { Width = new(210) });

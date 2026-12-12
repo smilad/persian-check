@@ -61,5 +61,15 @@ public sealed partial class MainWindow
             Btn("بازکردن پوشهٔ داده‌ها", () => Process.Start(new ProcessStartInfo(store.DirectoryPath) { UseShellExecute = true })),
             T("بازیابی دستی: برنامه را ببندید، یک کپی از کل پوشهٔ داده‌ها نگه دارید و فایل پشتیبان را با نام chequenegar.db جایگزین کنید. فایل‌های chequenegar.db-wal و chequenegar.db-shm قدیمی را نیز کنار بگذارید. برنامه را دوباره باز کنید.", 12, Muted))));
         p.Children.Add(Card(Stack(T("محدودهٔ این نسخه", 17, null, true), T("برنامه فقط متن فیلدهای انتخاب‌شده را روی برگ موجود چاپ می‌کند. تصویر مرجع، پس‌زمینه، QR و امضا به خروجی چاپ منتقل نمی‌شوند. این نسخه به صیاد متصل نیست. مختصات بانکی آماده و تأییدشده ندارد. راه‌اندازی و رندر رابط کاربری در آزمون خودکار ویندوز بررسی شده است؛ کار با چاپگر واقعی و دقت چاپ فیزیکی هنوز آزموده نشده‌اند. فایل اجرایی امضای دیجیتال ندارد.", 13, Muted))));
+        p.Children.Add(Card(Stack(T("مجوزهای اجزای همراه", 17, null, true), Btn("نمایش مجوزها", () =>
+        {
+            var text = new System.Text.StringBuilder();
+            foreach (var file in new[] { "OFL.txt", "Licenses/DotNet-LICENSE.txt", "Licenses/WPF-LICENSE.txt", "Licenses/DotNet-THIRD-PARTY-NOTICES.txt" })
+            {
+                var resource = Application.GetResourceStream(new Uri("pack://application:,,,/ChequeNegar;component/Assets/" + file));
+                using var reader = new StreamReader(resource.Stream); text.AppendLine(file).AppendLine(reader.ReadToEnd()).AppendLine();
+            }
+            var window = new Window { Owner = this, Title = "مجوزهای قلم و دات‌نت", Width = 800, Height = 600, WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = new TextBox { Text = text.ToString(), IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FlowDirection = FlowDirection.LeftToRight, FontFamily = new System.Windows.Media.FontFamily("Consolas"), Margin = new(15) } }; window.ShowDialog();
+        }))));
     }
 }

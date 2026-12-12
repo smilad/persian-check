@@ -8,5 +8,5 @@
     <PublishTrimmed>false</PublishTrimmed><DebugType>none</DebugType><TargetLatestRuntimePatch>true</TargetLatestRuntimePatch><RuntimeFrameworkVersion>10.0.12</RuntimeFrameworkVersion>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../ChequeNegar.Core/ChequeNegar.Core.csproj"/><PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12"/></ItemGroup>
-  <ItemGroup><Resource Include="Assets/*.ttf"/></ItemGroup>
+  <ItemGroup><Resource Include="Assets/*.ttf"/><Resource Include="Assets/OFL.txt"/><Resource Include="Assets/Licenses/*.txt"/></ItemGroup>
 </Project>
