@@ -2,6 +2,7 @@ name: Windows build and smoke checks
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,24 +12,76 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
       - name: Core and SQLite checks
         run: dotnet run --project ChequeNegar.Checks -c Release
       - name: Build standalone Windows x64 EXE
-        run: dotnet publish ChequeNegar.App -c Release -r win-x64 --self-contained true -o artifacts/windows
+        shell: pwsh
+        run: |
+          $publish = @('ChequeNegar.App', '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true', '-o', 'artifacts/windows')
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            if ($env:GITHUB_REF_NAME -cnotmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+              throw 'Release tags must use vMAJOR.MINOR.PATCH, for example v1.0.0.'
+            }
+            $publish += "-p:Version=$($env:GITHUB_REF_NAME.Substring(1))"
+          }
+          dotnet publish @publish
       - name: Exercise actual WPF startup and render all screens
         shell: pwsh
         run: |
           $process = Start-Process -FilePath ./artifacts/windows/ChequeNegar.exe -ArgumentList '--self-test', 'artifacts/smoke' -Wait -PassThru
           Get-Content artifacts/smoke/result.txt
           if ($process.ExitCode -ne 0) { throw (Get-Content artifacts/smoke/result.txt -Raw) }
+      - name: Generate executable checksum
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash artifacts/windows/ChequeNegar.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  ChequeNegar.exe" | Set-Content artifacts/windows/SHA256SUMS.txt -Encoding ascii
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ChequeNegar-windows-x64
           path: |
             artifacts/windows/ChequeNegar.exe
+            artifacts/windows/SHA256SUMS.txt
             artifacts/smoke/*.png
             artifacts/smoke/result.txt
+
+  release:
+    name: Publish Windows x64 release
+    if: github.ref_type == 'tag'
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: windows-release-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ChequeNegar-windows-x64
+          path: artifacts
+      - name: Verify checksum and publish release
+        shell: bash
+        working-directory: artifacts/windows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check SHA256SUMS.txt
+          if release=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets,isDraft,url); then
+            if ! jq -e '(.isDraft | not) and ([.assets[].name] | (index("ChequeNegar.exe") != null) and (index("SHA256SUMS.txt") != null))' <<< "$release" > /dev/null; then
+              echo 'The tag already has a draft or incomplete release. Resolve it before retrying.' >&2
+              exit 1
+            fi
+            jq -r '.url' <<< "$release"
+            exit 0
+          fi
+          gh release create "$GITHUB_REF_NAME" ChequeNegar.exe SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+            --title "ChequeNegar $GITHUB_REF_NAME · Windows x64"
