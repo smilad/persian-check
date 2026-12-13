@@ -12,6 +12,9 @@ namespace ChequeNegar.App;
 public static class PrintRenderer
 {
     public const double D = 96.0 / 25.4;
+    // Keep the physical page axes independent of the direction of the surrounding Persian UI.
+    public static Viewbox Preview(Canvas page) => new() { Child = page, Stretch = Stretch.Uniform, FlowDirection = FlowDirection.LeftToRight };
+
     public static readonly FontFamily PersianFont = new(new Uri("pack://application:,,,/ChequeNegar;component/Assets/"), "./#Vazirmatn");
     public static FontFamily Font(string name) => name == "Vazirmatn" ? PersianFont : new FontFamily(name);
     public static Matrix Calibration(ChequeTemplate t, PrinterProfile p)
@@ -100,11 +103,13 @@ public static class PrintRenderer
     }
 }
 
-public sealed class OnePagePaginator(FrameworkElement visual, Size size, Rect imageable) : DocumentPaginator
+// An element arranged under an RTL parent can retain a WPF mirror transform after detachment.
+// Give the print writer a freshly arranged page that has never been inside the UI tree.
+public sealed class OnePagePaginator(Func<Canvas> createPage, Size size, Rect imageable) : DocumentPaginator
 {
     public override bool IsPageCountValid => true;
     public override int PageCount => 1;
     public override Size PageSize { get => size; set => throw new NotSupportedException(); }
     public override IDocumentPaginatorSource Source => null!;
-    public override DocumentPage GetPage(int pageNumber) => pageNumber == 0 ? new DocumentPage(visual, size, new Rect(size), imageable) : DocumentPage.Missing;
+    public override DocumentPage GetPage(int pageNumber) => pageNumber == 0 ? new DocumentPage(createPage(), size, new Rect(size), imageable) : DocumentPage.Missing;
 }

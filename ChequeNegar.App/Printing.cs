@@ -95,7 +95,7 @@ public sealed partial class MainWindow
             if (!imageable.Contains(ruler)) errors.Add("خط‌کش کالیبراسیون در محدودهٔ قابل چاپ جا نمی‌شود.");
         }
         if (errors.Count > 0) throw new InvalidDataException(string.Join("\n", errors));
-        var page = calibration ? PrintRenderer.CalibrationPage(profile, size) : PrintRenderer.Page(t, runs, profile, size, test);
+        Canvas CreatePage() => calibration ? PrintRenderer.CalibrationPage(profile, size) : PrintRenderer.Page(t, runs, profile, size, test);
         var title = calibration ? "آزمایش کالیبراسیون" : test ? "چاپ آزمایشی" : "بررسی نهایی چاپ چک";
         var duplicate = !calibration && !test && store.History("").Any(h =>
             (h.State is "ارسال‌شده به چاپگر" or "در حال ارسال؛ نتیجه نامشخص" or "خطا هنگام ارسال؛ خروجی را بررسی کنید") &&
@@ -120,15 +120,13 @@ public sealed partial class MainWindow
         var send = Btn("ارسال به چاپگر", () => window.DialogResult = true, true); send.IsEnabled = false; confirm.Checked += (_, _) => send.IsEnabled = true; confirm.Unchecked += (_, _) => send.IsEnabled = false;
         var bottom = Stack(T("این تصویر، خروجی چاپ روی تمام کاغذ است. تصویر مرجع در خروجی وجود ندارد.", 11, Muted), confirm, Actions(send, Btn("بازگشت", () => window.DialogResult = false)));
         DockPanel.SetDock(bottom, Dock.Bottom); panel.Children.Add(bottom);
-        var holder = new Border { Background = new SolidColorBrush(Color.FromRgb(221, 229, 223)), Padding = new(10), Margin = new(0, 12, 0, 0), Child = new Viewbox { Child = page, Stretch = Stretch.Uniform } }; panel.Children.Add(holder);
+        var holder = new Border { Background = new SolidColorBrush(Color.FromRgb(221, 229, 223)), Padding = new(10), Margin = new(0, 12, 0, 0), Child = PrintRenderer.Preview(CreatePage()) }; panel.Children.Add(holder);
         if (window.ShowDialog() != true) { SetStatus("چاپ لغو شد؛ چیزی به چاپگر ارسال نشد."); return; }
-        // Remove visual from the preview tree before handing it to the paginator.
-        ((Viewbox)holder.Child).Child = null;
         // Persist an intent first. A crash can never make an attempted real print vanish from history.
         var historyId = store.SaveHistory(d, t, profile, calibration ? "آزمایش کالیبراسیون؛ در حال ارسال" : test ? "چاپ آزمایشی؛ در حال ارسال" : "در حال ارسال؛ نتیجه نامشخص");
         try
         {
-            dialog.PrintDocument(new OnePagePaginator(page, size, imageable), "ChequeNegar • " + title);
+            dialog.PrintDocument(new OnePagePaginator(CreatePage, size, imageable), "ChequeNegar • " + title);
         }
         catch
         {

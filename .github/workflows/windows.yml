@@ -35,7 +35,11 @@ jobs:
         run: |
           $process = Start-Process -FilePath ./artifacts/windows/ChequeNegar.exe -ArgumentList '--self-test', 'artifacts/smoke' -Wait -PassThru
           Get-Content artifacts/smoke/result.txt
-          if ($process.ExitCode -ne 0) { throw (Get-Content artifacts/smoke/result.txt -Raw) }
+          if ($process.ExitCode -ne 0) {
+            $failure = Get-Content artifacts/smoke/result.txt -TotalCount 1
+            Write-Output "::error title=Windows smoke check::$failure"
+            exit $process.ExitCode
+          }
       - name: Generate executable checksum
         shell: pwsh
         run: |

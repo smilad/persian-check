@@ -247,7 +247,9 @@ public sealed partial class MainWindow : Window
             overlay.MouseLeftButtonUp += (_, e) => { if (!moving) return; moving = false; overlay.ReleaseMouseCapture(); select?.Invoke(f); if (Math.Abs(f.X - ox) + Math.Abs(f.Y - oy) > .0001) dragged?.Invoke(f); e.Handled = true; };
             canvas.Children.Add(overlay);
         }
-        return new Viewbox { Child = canvas, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.Both, MaxHeight = designer ? 460 : 350 };
+        var view = PrintRenderer.Preview(canvas);
+        view.MaxHeight = designer ? 460 : 350;
+        return view;
     }
     private void SaveDraft()
     {

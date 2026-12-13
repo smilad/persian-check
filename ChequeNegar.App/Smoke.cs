@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using System.Windows.Xps.Packaging;
 using ChequeNegar.Core;
 
 namespace ChequeNegar.App;
@@ -50,10 +51,76 @@ public sealed partial class MainWindow
         template.ReferencePath = null;
         var after = Raster(PrintRenderer.Page(template, PrintPlan.Build(template, data), profile, media, false));
         if (!before.SequenceEqual(after)) throw new Exception("Reference changed printed pixels.");
+        CheckPrintDirection(output);
         CheckChequeLayoutWorkflow(output);
         // A normal-sized window must not force horizontal scrolling to expose the form.
         Width = 1080; Height = 740; Navigate("entry"); UpdateLayout();
         Snapshot(this, Path.Combine(output, "entry-compact.png"));
+    }
+
+    private static void CheckPrintDirection(string output)
+    {
+        var layout = ChequeTemplate.Default();
+        var profile = new PrinterProfile { OffsetX = 10, OffsetY = 10 };
+        var size = new Size(210 * PrintRenderer.D, 110 * PrintRenderer.D);
+        var pageBounds = new Rect(size);
+        var right = new TextRun("در وجه شرکت نمونه", 93, 10, 65, 12, "Vazirmatn", 12, false, true, FieldAlign.Right, 0, "rtl-right");
+        var left = right with { Y = 32, Align = FieldAlign.Left, FieldId = "rtl-left" };
+        var digits = right with { Text = "۱۴۰۵/۰۹/۲۲", X = 18, Y = 54, Width = 48, Rtl = false, Align = FieldAlign.Left, FieldId = "digits" };
+        Canvas Page() => PrintRenderer.Page(layout, [right, left, digits], profile, size, false);
+
+        var previewPage = Page();
+        var rtlHost = new Border { FlowDirection = FlowDirection.RightToLeft, Child = PrintRenderer.Preview(previewPage) };
+        rtlHost.Measure(size);
+        rtlHost.Arrange(pageBounds);
+        rtlHost.UpdateLayout();
+        if (VisualTreeHelper.GetTransform(previewPage) is { } previewTransform && previewTransform.Value.Determinant <= 0)
+            throw new Exception("The RTL preview applied a mirror transform to the paper itself.");
+
+        var paginator = new OnePagePaginator(Page, size, pageBounds);
+        var printPage = paginator.GetPage(0).Visual;
+        if (ReferenceEquals(printPage, previewPage) || VisualTreeHelper.GetParent(printPage) is not null)
+            throw new Exception("The print writer got a page from the UI tree.");
+
+        // Use the print paginator and the Windows XPS writer to check the output consumed by printing.
+        var xpsPath = Path.Combine(output, "print-direction.xps");
+        File.Delete(xpsPath);
+        using (var document = new XpsDocument(xpsPath, FileAccess.ReadWrite))
+            XpsDocument.CreateXpsDocumentWriter(document).Write(paginator);
+        using (var document = new XpsDocument(xpsPath, FileAccess.Read))
+        {
+            var xpsPage = document.GetFixedDocumentSequence().DocumentPaginator.GetPage(0).Visual;
+            var rightInk = InkBounds(xpsPage, size, 19, 34);
+            var leftInk = InkBounds(xpsPage, size, 41, 56);
+            var digitInk = InkBounds(xpsPage, size, 63, 78);
+            if (rightInk.IsEmpty || Math.Abs(rightInk.Right - (profile.OffsetX + right.X + right.Width) * PrintRenderer.D) > 5)
+                throw new Exception($"The right-aligned RTL line was not printed near the right edge of its field: {rightInk}.");
+            if (leftInk.IsEmpty || Math.Abs(leftInk.Left - (profile.OffsetX + left.X) * PrintRenderer.D) > 5)
+                throw new Exception($"The left-aligned RTL line was not printed near the left edge of its field: {leftInk}.");
+            if (digitInk.IsEmpty || Math.Abs(digitInk.Left - (profile.OffsetX + digits.X) * PrintRenderer.D) > 5)
+                throw new Exception($"The numeric field was mirrored across the paper: {digitInk}.");
+        }
+    }
+
+    private static Rect InkBounds(Visual visual, Size paper, double topMm, double bottomMm)
+    {
+        var width = (int)Math.Ceiling(paper.Width);
+        var height = (int)Math.Ceiling(paper.Height);
+        var image = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        image.Render(visual);
+        var pixels = new byte[width * height * 4];
+        image.CopyPixels(pixels, width * 4, 0);
+        var bounds = Rect.Empty;
+        for (var y = (int)(topMm * PrintRenderer.D); y < (int)(bottomMm * PrintRenderer.D); y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var index = (y * width + x) * 4;
+                if (pixels[index + 3] < 128 || pixels[index] > 127) continue;
+                bounds.Union(new Point(x, y));
+            }
+        }
+        return bounds;
     }
 
     private void CheckChequeLayoutWorkflow(string output)
