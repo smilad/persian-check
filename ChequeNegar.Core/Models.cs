@@ -5,6 +5,7 @@ namespace ChequeNegar.Core;
 
 public enum FieldKind { DateDigits, DateWords, AmountDigits, AmountWords, Payee, NationalId, Iban, Memo }
 public enum FieldAlign { Left, Center, Right }
+public enum FeedEdge { PrinterProfile, LongEdgeFirst, ShortEdgeFirst }
 public sealed class ChequeData
 {
     public string Payee { get; set; } = "";
@@ -15,6 +16,8 @@ public sealed class ChequeData
     public string Memo { get; set; } = "";
     public string Serial { get; set; } = "";
     public string Note { get; set; } = "";
+    public FeedEdge Feed { get; set; }
+    public bool ReverseFeed { get; set; }
     public List<string> Validate()
     {
         var errors = new List<string>();

@@ -52,7 +52,7 @@ public static class PrintRenderer
         }
         return canvas;
     }
-    public static List<string> Check(IReadOnlyList<TextRun> runs, ChequeTemplate t, PrinterProfile p, Rect imageable, Size media)
+    public static List<string> Check(IReadOnlyList<TextRun> runs, ChequeTemplate t, PrinterProfile p, Rect imageable, Size media, bool directFeed = false)
     {
         var errors = new List<string>();
         if (!p.IsValid) { errors.Add("تنظیم کالیبراسیون معتبر نیست."); return errors; }
@@ -60,7 +60,7 @@ public static class PrintRenderer
         var page = new Rect(media);
         var sheet = new Rect(0, 0, t.Width * D, t.Height * D);
         var sheetBounds = new MatrixTransform(matrix).TransformBounds(sheet);
-        if (!page.Contains(sheetBounds)) errors.Add("برگ چک با این جابه‌جایی یا چرخش در کاغذ انتخاب‌شده جا نمی‌شود.");
+        if (!directFeed && !page.Contains(sheetBounds)) errors.Add("برگ چک با این جابه‌جایی یا چرخش در کاغذ انتخاب‌شده جا نمی‌شود.");
         sheet.Inflate(.001, .001); // Ignore floating-point rounding at an exact edge.
         foreach (var r in runs.Where(r => !string.IsNullOrWhiteSpace(r.Text)))
         {

@@ -52,10 +52,25 @@ public sealed partial class MainWindow
         var after = Raster(PrintRenderer.Page(template, PrintPlan.Build(template, data), profile, media, false));
         if (!before.SequenceEqual(after)) throw new Exception("Reference changed printed pixels.");
         CheckPrintDirection(output);
+        CheckDirectFeed(runs);
         CheckChequeLayoutWorkflow(output);
         // A normal-sized window must not force horizontal scrolling to expose the form.
         Width = 1080; Height = 740; Navigate("entry"); UpdateLayout();
         Snapshot(this, Path.Combine(output, "entry-compact.png"));
+    }
+
+    private void CheckDirectFeed(IReadOnlyList<TextRun> runs)
+    {
+        foreach (var edge in new[] { FeedEdge.LongEdgeFirst, FeedEdge.ShortEdgeFirst })
+        {
+            var feed = DirectFeed.From(template, edge, reverse: false);
+            var pageSize = new Size(feed.Width * PrintRenderer.D, feed.Height * PrintRenderer.D);
+            var imageable = new Rect(pageSize);
+            imageable.Inflate(-4 * PrintRenderer.D, -4 * PrintRenderer.D);
+            var profile = new PrinterProfile { OffsetX = 0, OffsetY = 0, Rotation = feed.Rotation };
+            var errors = PrintRenderer.Check(runs, template, profile, imageable, pageSize, directFeed: true);
+            if (errors.Count != 0) throw new Exception($"The cheque layout does not fit direct feed ({edge}): {string.Join("; ", errors)}");
+        }
     }
 
     private static void CheckPrintDirection(string output)

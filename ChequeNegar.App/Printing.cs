@@ -9,6 +9,9 @@ namespace ChequeNegar.App;
 
 public sealed partial class MainWindow
 {
+    private static string FeedMediaDescription(DirectFeed feed) =>
+        $"اندازهٔ کاغذ در تنظیمات چاپگر: عرض بین گیره‌ها {Persian.Digits(feed.Width.ToString("0.##"))} و طول در مسیر ورود {Persian.Digits(feed.Height.ToString("0.##"))} میلی‌متر.";
+
     private List<string> PrinterNames()
     {
         try
@@ -67,6 +70,7 @@ public sealed partial class MainWindow
         commitDesigner?.Invoke();
         var t = calibration ? PrintRenderer.CalibrationTemplate() : Json.Clone(CurrentChequeLayout);
         var d = calibration ? new ChequeData { Memo = "آزمایش کالیبراسیون؛ طول افقی ۱۰۰ و طول عمودی ۵۰ میلی‌متر" } : Json.Clone(data);
+        DirectFeed? feed = calibration || d.Feed == FeedEdge.PrinterProfile ? null : DirectFeed.From(t, d.Feed, d.ReverseFeed);
         var runs = PrintPlan.Build(t, d, !calibration);
         var dialog = new PrintDialog { PageRangeSelection = PageRangeSelection.AllPages, UserPageRangeEnabled = false, SelectedPagesEnabled = false, CurrentPageEnabled = false };
         if (preferredPrinter is not null)
@@ -88,7 +92,15 @@ public sealed partial class MainWindow
         var image = capabilities.PageImageableArea ?? throw new InvalidOperationException("چاپگر محدودهٔ قابل چاپ را گزارش نکرده است.");
         var size = new Size(capabilities.OrientedPageMediaWidth ?? throw new InvalidOperationException("عرض کاغذ نامشخص است."), capabilities.OrientedPageMediaHeight ?? throw new InvalidOperationException("ارتفاع کاغذ نامشخص است."));
         var imageable = new Rect(image.OriginWidth, image.OriginHeight, image.ExtentWidth, image.ExtentHeight);
-        var errors = PrintRenderer.Check(runs, t, profile, imageable, size);
+        if (feed is DirectFeed direct)
+        {
+            if (!direct.MatchesMedia(size.Width / PrintRenderer.D, size.Height / PrintRenderer.D))
+                throw new InvalidOperationException(FeedMediaDescription(direct) + "\nبرای ورود مستقیم، اندازه و جهت کاغذ را در درایور مطابق ابعاد بالا انتخاب کنید.");
+            profile.OffsetX = 0;
+            profile.OffsetY = 0;
+            profile.Rotation = direct.Rotation;
+        }
+        var errors = PrintRenderer.Check(runs, t, profile, imageable, size, directFeed: feed is not null);
         if (calibration)
         {
             var ruler = new MatrixTransform(PrintRenderer.Calibration(t, profile)).TransformBounds(new Rect(8 * PrintRenderer.D, 5 * PrintRenderer.D, 104 * PrintRenderer.D, 52 * PrintRenderer.D));
@@ -116,7 +128,9 @@ public sealed partial class MainWindow
         if (duplicate) details.Children.Add(T("برای این اطلاعات یک تلاش چاپ ثبت شده است. پیش از ارسال، خروجی قبلی را بررسی کنید.", 12, Brushes.DarkRed, true));
         var detailScroll = new ScrollViewer { Content = details, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 275 };
         DockPanel.SetDock(detailScroll, Dock.Top); panel.Children.Add(detailScroll);
-        var confirm = new CheckBox { Content = calibration || test ? "کاغذ سفید قرار داده‌ام و جای‌گذاری را بررسی کردم." : "مبلغ، تاریخ، دریافت‌کننده و قرارگیری برگ اصلی را بررسی کردم.", Margin = new(0, 12, 0, 10) };
+        if (feed is DirectFeed activeFeed) details.Children.Add(T(FeedMediaDescription(activeFeed), 12, Muted));
+        var testConfirmation = feed is null ? "کاغذ سفید قرار داده‌ام و جای‌گذاری را بررسی کردم." : "کاغذ سفیدِ هم‌اندازهٔ چک را با جهت انتخاب‌شده در سینی گذاشته‌ام.";
+        var confirm = new CheckBox { Content = calibration || test ? testConfirmation : "مبلغ، تاریخ، دریافت‌کننده و قرارگیری برگ اصلی را بررسی کردم.", Margin = new(0, 12, 0, 10) };
         var send = Btn("ارسال به چاپگر", () => window.DialogResult = true, true); send.IsEnabled = false; confirm.Checked += (_, _) => send.IsEnabled = true; confirm.Unchecked += (_, _) => send.IsEnabled = false;
         var bottom = Stack(T("این تصویر، خروجی چاپ روی تمام کاغذ است. تصویر مرجع در خروجی وجود ندارد.", 11, Muted), confirm, Actions(send, Btn("بازگشت", () => window.DialogResult = false)));
         DockPanel.SetDock(bottom, Dock.Bottom); panel.Children.Add(bottom);

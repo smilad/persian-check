@@ -3,6 +3,23 @@ namespace ChequeNegar.Core;
 // Deliberately text-only DTO. No images, paths, backgrounds or arbitrary drawing commands.
 public sealed record TextRun(string Text, double X, double Y, double Width, double Height, string Font, double FontSize, bool Bold, bool Rtl, FieldAlign Align, double Rotation, string FieldId);
 public readonly record struct MmPoint(double X, double Y);
+public readonly record struct DirectFeed(double Width, double Height, int Rotation)
+{
+    public static DirectFeed From(ChequeTemplate layout, FeedEdge edge, bool reverse)
+    {
+        bool longEdgeAcross = layout.Width >= layout.Height;
+        bool turn = edge switch
+        {
+            FeedEdge.LongEdgeFirst => !longEdgeAcross,
+            FeedEdge.ShortEdgeFirst => longEdgeAcross,
+            _ => throw new ArgumentOutOfRangeException(nameof(edge))
+        };
+        int rotation = (turn ? 90 : 0) + (reverse ? 180 : 0);
+        return turn ? new(layout.Height, layout.Width, rotation) : new(layout.Width, layout.Height, rotation);
+    }
+
+    public bool MatchesMedia(double width, double height) => Math.Abs(Width - width) <= 1 && Math.Abs(Height - height) <= 1;
+}
 public static class PrintPlan
 {
     public static string Text(FieldSpec f, ChequeData d)

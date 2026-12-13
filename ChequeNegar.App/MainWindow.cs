@@ -173,6 +173,26 @@ public sealed partial class MainWindow : Window
                 Navigate("entry");
             }));
         }
+        var feed = new ComboBox
+        {
+            ItemsSource = new[] { "طبق پروفایل چاپگر", "ضلع بلند بین گیره‌های سینی", "ضلع کوتاه بین گیره‌های سینی" },
+            SelectedIndex = (int)data.Feed
+        };
+        var reverseFeed = new CheckBox { Content = "چرخاندن جهت ورود به اندازهٔ ۱۸۰ درجه", IsChecked = data.ReverseFeed };
+        var feedHint = T("", 12, Muted);
+        void ShowFeedHint()
+        {
+            bool direct = data.Feed != FeedEdge.PrinterProfile;
+            reverseFeed.Visibility = direct ? Visibility.Visible : Visibility.Collapsed;
+            feedHint.Visibility = direct ? Visibility.Visible : Visibility.Collapsed;
+            if (direct) feedHint.Text = FeedMediaDescription(DirectFeed.From(CurrentChequeLayout, data.Feed, data.ReverseFeed));
+        }
+        feed.SelectionChanged += (_, _) => { data.Feed = (FeedEdge)feed.SelectedIndex; ShowFeedHint(); };
+        reverseFeed.Click += (_, _) => { data.ReverseFeed = reverseFeed.IsChecked == true; ShowFeedHint(); };
+        Label(layoutActions, "جهت گذاشتن برگ در سینی", feed);
+        layoutActions.Children.Add(reverseFeed);
+        layoutActions.Children.Add(feedHint);
+        ShowFeedHint();
         right.Children.Add(Card(Stack(T("پیش از چاپ", 15, null, true), warning,
             layoutActions,
             Btn("ذخیرهٔ پیش‌نویس", SaveDraft),
