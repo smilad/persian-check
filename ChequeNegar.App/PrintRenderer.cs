@@ -30,7 +30,13 @@ public static class PrintRenderer
             new Typeface(Font(r.Font), FontStyles.Normal, r.Bold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal), r.FontSize * 96 / 72, Brushes.Black, 1)
         {
             MaxTextWidth = Math.Max(1, r.Width * D),
-            TextAlignment = r.Align switch { FieldAlign.Left => TextAlignment.Left, FieldAlign.Center => TextAlignment.Center, _ => TextAlignment.Right },
+            // WPF's FormattedText reverses left and right for RTL paragraphs. Template alignment is physical.
+            TextAlignment = r.Align switch
+            {
+                FieldAlign.Left => r.Rtl ? TextAlignment.Right : TextAlignment.Left,
+                FieldAlign.Right => r.Rtl ? TextAlignment.Left : TextAlignment.Right,
+                _ => TextAlignment.Center
+            },
             Trimming = TextTrimming.None
         };
         return text;
